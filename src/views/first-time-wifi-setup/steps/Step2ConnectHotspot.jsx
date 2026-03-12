@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Typography, Button, CircularProgress } from '@mui/material';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import WifiIcon from '@mui/icons-material/Wifi';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import CheckIcon from '@mui/icons-material/Check';
 import qrCodeImage from '../../../assets/reachy-mini-access-point-QR-code.png';
@@ -12,7 +13,10 @@ export default function Step2ConnectHotspot({
   reachyHotspots,
   isDaemonReachable,
   onOpenWifiSettings,
-  isRetry = false, // New prop to indicate retry after failed connection
+  onAutoConnect,
+  isAutoConnecting = false,
+  autoConnectError = null,
+  isRetry = false,
 }) {
   const hotspotName = reachyHotspots[0]?.ssid || 'reachy-mini-ap';
   const [copiedField, setCopiedField] = React.useState(null);
@@ -83,7 +87,7 @@ export default function Step2ConnectHotspot({
       {isDaemonReachable ? (
         <>
           <Typography sx={{ fontSize: 15, fontWeight: 600, color: '#22c55e', mb: 1 }}>
-            ✓ Connected to Reachy!
+            Connected to Reachy!
           </Typography>
           <Typography sx={{ fontSize: 12, color: textSecondary }}>
             Moving to WiFi configuration...
@@ -112,77 +116,107 @@ export default function Step2ConnectHotspot({
             </Box>
           )}
 
-          {/* QR Code + Credentials - Side by side */}
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 2,
-              width: '100%',
-              mb: 2.5,
-            }}
-          >
-            {/* QR Code - 4/10 */}
-            <Box
-              sx={{
-                width: '40%',
-                flexShrink: 0,
-                display: 'flex',
-                justifyContent: 'center',
-                alignItems: 'center',
-              }}
-            >
-              <Box
-                sx={{
-                  bgcolor: '#fff',
-                  p: 1,
-                  borderRadius: '10px',
-                  width: 110,
-                  height: 110,
-                  boxShadow: darkMode ? '0 4px 12px rgba(0,0,0,0.3)' : '0 2px 8px rgba(0,0,0,0.1)',
-                }}
-              >
-                <img
-                  src={qrCodeImage}
-                  alt="QR Code"
-                  style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain' }}
-                />
-              </Box>
-            </Box>
+          {/* Auto-connect description */}
+          <Typography sx={{ fontSize: 13, color: textPrimary, mb: 2, lineHeight: 1.5 }}>
+            We need to connect to your Reachy's hotspot to configure its WiFi.
+          </Typography>
 
-            {/* Credentials - 6/10 */}
-            <Box sx={{ width: '60%', display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-              <Typography sx={{ fontSize: 10, color: textSecondary, mb: 0.5, textAlign: 'left' }}>
-                Scan QR or connect manually:
-              </Typography>
-              <CredentialRow label="Network" value={hotspotName} field="network" />
-              <CredentialRow label="Password" value="reachy-mini" field="password" />
-            </Box>
-          </Box>
-
-          {/* Primary Button */}
+          {/* Primary: Auto-connect button */}
           <Button
-            variant="outlined"
-            endIcon={<OpenInNewIcon sx={{ fontSize: 16 }} />}
-            onClick={onOpenWifiSettings}
+            variant="contained"
+            startIcon={
+              isAutoConnecting ? (
+                <CircularProgress size={16} sx={{ color: '#fff' }} />
+              ) : (
+                <WifiIcon sx={{ fontSize: 18 }} />
+              )
+            }
+            onClick={onAutoConnect}
+            disabled={isAutoConnecting}
             fullWidth
             sx={{
               fontSize: 13,
               fontWeight: 600,
               textTransform: 'none',
-              borderColor: '#FF9500',
-              color: '#FF9500',
+              bgcolor: '#FF9500',
+              color: '#fff',
               py: 1,
               borderRadius: '10px',
-              mb: 2,
+              mb: 1,
               '&:hover': {
-                borderColor: '#e68600',
+                bgcolor: '#e68600',
+              },
+              '&.Mui-disabled': {
+                bgcolor: 'rgba(255, 149, 0, 0.5)',
+                color: 'rgba(255, 255, 255, 0.7)',
+              },
+            }}
+          >
+            {isAutoConnecting ? 'Connecting...' : `Connect to ${hotspotName}`}
+          </Button>
+
+          {/* Auto-connect error */}
+          {autoConnectError && (
+            <Typography sx={{ fontSize: 11, color: '#ef4444', mb: 1 }}>
+              {autoConnectError}
+            </Typography>
+          )}
+
+          {/* Secondary: Manual option */}
+          <Button
+            variant="text"
+            endIcon={<OpenInNewIcon sx={{ fontSize: 14 }} />}
+            onClick={onOpenWifiSettings}
+            fullWidth
+            sx={{
+              fontSize: 11,
+              fontWeight: 500,
+              textTransform: 'none',
+              color: textSecondary,
+              py: 0.5,
+              borderRadius: '10px',
+              mb: 1.5,
+              '&:hover': {
+                color: '#FF9500',
                 bgcolor: 'rgba(255, 149, 0, 0.08)',
               },
             }}
           >
-            Open WiFi Settings
+            Or connect manually via WiFi Settings
           </Button>
+
+          {/* Credentials (collapsed, for manual users) */}
+          <Box
+            sx={{
+              width: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1.5,
+              mb: 2,
+            }}
+          >
+            <Box
+              sx={{
+                bgcolor: '#fff',
+                p: 0.75,
+                borderRadius: '8px',
+                width: 70,
+                height: 70,
+                flexShrink: 0,
+                boxShadow: darkMode ? '0 4px 12px rgba(0,0,0,0.3)' : '0 2px 8px rgba(0,0,0,0.1)',
+              }}
+            >
+              <img
+                src={qrCodeImage}
+                alt="QR Code"
+                style={{ width: '100%', height: '100%', display: 'block', objectFit: 'contain' }}
+              />
+            </Box>
+            <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              <CredentialRow label="Network" value={hotspotName} field="network" />
+              <CredentialRow label="Password" value="reachy-mini" field="password" />
+            </Box>
+          </Box>
 
           {/* Detection status */}
           <Box
@@ -194,7 +228,7 @@ export default function Step2ConnectHotspot({
           >
             <CircularProgress size={12} sx={{ color: '#FF9500' }} />
             <Typography sx={{ fontSize: 11, color: textSecondary }}>
-              Detecting connection — we'll auto-advance when connected
+              Waiting for connection to Reachy...
             </Typography>
           </Box>
         </>

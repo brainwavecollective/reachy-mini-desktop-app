@@ -384,6 +384,7 @@ pub fn run() {
             permissions::request_local_network_permission,
             wifi::scan_local_wifi_networks,
             wifi::get_current_wifi_ssid,
+            wifi::connect_to_wifi,
             update::check_daemon_update,
             update::update_daemon,
             set_local_proxy_target,

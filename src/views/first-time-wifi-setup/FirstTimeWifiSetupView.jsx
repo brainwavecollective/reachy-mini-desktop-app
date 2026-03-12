@@ -60,6 +60,10 @@ export default function FirstTimeWifiSetupView() {
   const [isCheckingDaemon, setIsCheckingDaemon] = useState(false);
   const daemonCheckInterval = useRef(null);
 
+  // Step 2: Auto-connect to hotspot
+  const [isAutoConnecting, setIsAutoConnecting] = useState(false);
+  const [autoConnectError, setAutoConnectError] = useState(null);
+
   // Step 4: Robot discovery on local network
   const {
     wifiRobot,
@@ -334,6 +338,29 @@ export default function FirstTimeWifiSetupView() {
     }
   }, []);
 
+  const autoConnectToHotspot = useCallback(async () => {
+    const ssid = reachyHotspots[0]?.ssid || 'reachy-mini-ap';
+    setIsAutoConnecting(true);
+    setAutoConnectError(null);
+
+    try {
+      const result = await invoke('connect_to_wifi', {
+        ssid,
+        password: 'reachy-mini',
+      });
+
+      if (!result.success) {
+        setAutoConnectError(result.message);
+      }
+      // If success, the daemon reachability polling will detect it and auto-advance
+    } catch (e) {
+      console.error('Failed to auto-connect:', e);
+      setAutoConnectError('Could not connect automatically. Try manually.');
+    } finally {
+      setIsAutoConnecting(false);
+    }
+  }, [reachyHotspots]);
+
   // ============================================================================
   // RENDER
   // ============================================================================
@@ -502,6 +529,9 @@ export default function FirstTimeWifiSetupView() {
               reachyHotspots={reachyHotspots}
               isDaemonReachable={isDaemonReachable}
               onOpenWifiSettings={openWifiSettings}
+              onAutoConnect={autoConnectToHotspot}
+              isAutoConnecting={isAutoConnecting}
+              autoConnectError={autoConnectError}
               isRetry={isRetryAfterFail}
             />
           )}

@@ -1,8 +1,8 @@
-// WiFi scanning module
-// Scans available WiFi networks using system commands
+// WiFi scanning and connection module
+// Scans available WiFi networks and can connect to them using system commands
 // Uses async + spawn_blocking to avoid blocking the UI
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::process::Command;
 
 #[derive(Debug, Serialize, Clone)]
@@ -484,4 +484,182 @@ fn scan_linux() -> Result<Vec<WifiNetwork>, String> {
 
     sort_networks(&mut networks);
     Ok(networks)
+}
+
+// ============================================================================
+// WiFi Connection
+// ============================================================================
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WifiConnectResult {
+    pub success: bool,
+    pub message: String,
+}
+
+/// Connect the computer to a WiFi network by SSID and password
+#[tauri::command]
+pub async fn connect_to_wifi(ssid: String, password: String) -> Result<WifiConnectResult, String> {
+    log::info!("[wifi] Connecting to WiFi network: {}", ssid);
+    tokio::task::spawn_blocking(move || connect_wifi_sync(&ssid, &password))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
+}
+
+fn connect_wifi_sync(ssid: &str, password: &str) -> Result<WifiConnectResult, String> {
+    #[cfg(target_os = "macos")]
+    {
+        connect_wifi_macos(ssid, password)
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        connect_wifi_windows(ssid, password)
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        connect_wifi_linux(ssid, password)
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        Ok(WifiConnectResult {
+            success: false,
+            message: "WiFi connection not supported on this platform".to_string(),
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn connect_wifi_macos(ssid: &str, password: &str) -> Result<WifiConnectResult, String> {
+    let output = Command::new("networksetup")
+        .args(["-setairportnetwork", "en0", ssid, password])
+        .output()
+        .map_err(|e| format!("Failed to run networksetup: {}", e))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+
+    if output.status.success() && !stdout.contains("Could not find") && !stdout.contains("Failed") {
+        log::info!("[wifi] Successfully connected to {}", ssid);
+        Ok(WifiConnectResult {
+            success: true,
+            message: format!("Connected to {}", ssid),
+        })
+    } else {
+        let msg = if !stdout.is_empty() { stdout } else { stderr };
+        log::warn!("[wifi] Failed to connect to {}: {}", ssid, msg.trim());
+        Ok(WifiConnectResult {
+            success: false,
+            message: format!("Failed to connect: {}", msg.trim()),
+        })
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn connect_wifi_windows(ssid: &str, password: &str) -> Result<WifiConnectResult, String> {
+    // Windows requires a WiFi profile to exist before connecting.
+    // Create a temporary profile XML for WPA2-PSK networks.
+    let profile_xml = format!(
+        r#"<?xml version="1.0"?>
+<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">
+    <name>{ssid}</name>
+    <SSIDConfig>
+        <SSID>
+            <name>{ssid}</name>
+        </SSID>
+    </SSIDConfig>
+    <connectionType>ESS</connectionType>
+    <connectionMode>manual</connectionMode>
+    <MSM>
+        <security>
+            <authEncryption>
+                <authentication>WPA2PSK</authentication>
+                <encryption>AES</encryption>
+                <useOneX>false</useOneX>
+            </authEncryption>
+            <sharedKey>
+                <keyType>passPhrase</keyType>
+                <protected>false</protected>
+                <keyMaterial>{password}</keyMaterial>
+            </sharedKey>
+        </security>
+    </MSM>
+</WLANProfile>"#
+    );
+
+    // Write profile to temp file
+    let temp_path = std::env::temp_dir().join("reachy_wifi_profile.xml");
+    std::fs::write(&temp_path, &profile_xml)
+        .map_err(|e| format!("Failed to write WiFi profile: {}", e))?;
+
+    // Add the profile
+    let add_output = Command::new("netsh")
+        .args([
+            "wlan",
+            "add",
+            "profile",
+            &format!("filename={}", temp_path.display()),
+        ])
+        .output()
+        .map_err(|e| format!("Failed to add WiFi profile: {}", e))?;
+
+    // Clean up temp file
+    let _ = std::fs::remove_file(&temp_path);
+
+    if !add_output.status.success() {
+        let stderr = String::from_utf8_lossy(&add_output.stderr);
+        return Ok(WifiConnectResult {
+            success: false,
+            message: format!("Failed to create WiFi profile: {}", stderr.trim()),
+        });
+    }
+
+    // Now connect using the profile
+    let connect_output = Command::new("netsh")
+        .args(["wlan", "connect", &format!("name={}", ssid)])
+        .output()
+        .map_err(|e| format!("Failed to connect: {}", e))?;
+
+    let stdout = String::from_utf8_lossy(&connect_output.stdout).to_string();
+
+    if connect_output.status.success() {
+        log::info!("[wifi] Successfully connected to {}", ssid);
+        Ok(WifiConnectResult {
+            success: true,
+            message: format!("Connected to {}", ssid),
+        })
+    } else {
+        log::warn!("[wifi] Failed to connect to {}: {}", ssid, stdout.trim());
+        Ok(WifiConnectResult {
+            success: false,
+            message: format!("Failed to connect: {}", stdout.trim()),
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn connect_wifi_linux(ssid: &str, password: &str) -> Result<WifiConnectResult, String> {
+    let output = Command::new("nmcli")
+        .args(["device", "wifi", "connect", ssid, "password", password])
+        .output()
+        .map_err(|e| format!("Failed to run nmcli: {}", e))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+
+    if output.status.success() {
+        log::info!("[wifi] Successfully connected to {}", ssid);
+        Ok(WifiConnectResult {
+            success: true,
+            message: format!("Connected to {}", ssid),
+        })
+    } else {
+        let msg = if !stderr.is_empty() { stderr } else { stdout };
+        log::warn!("[wifi] Failed to connect to {}: {}", ssid, msg.trim());
+        Ok(WifiConnectResult {
+            success: false,
+            message: format!("Failed to connect: {}", msg.trim()),
+        })
+    }
 }
